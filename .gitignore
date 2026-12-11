@@ -1,0 +1,39 @@
+# ---------------------------------------------------------------
+# .gitignore fuer das STM32-Projekt MultiSensor (CubeMX + Makefile)
+# Alles, was hier steht, wird von Git NICHT versioniert.
+# ---------------------------------------------------------------
+
+# Build-Ausgaben: werden bei jedem "make" neu erzeugt
+build/
+*.o
+*.d
+*.lst
+*.su
+*.cyclo
+*.elf
+*.bin
+*.hex
+*.map
+
+# CMSIS-Bibliotheken fuer den Keil/ARM-Compiler (~55 MB).
+# Wir bauen mit GCC, diese Dateien werden nie benutzt.
+Drivers/CMSIS/Lib/ARM/
+
+# Lokale Editor- und Debug-Dateien
+.vscode/*
+!.vscode/launch.json
+!.vscode/tasks.json
+!.vscode/settings.json
+!.vscode/c_cpp_properties.json
+.cache/
+compile_commands.json
+*.code-workspace
+
+# Logic-Analyzer-Aufnahmen (koennen sehr gross werden)
+*.sr
+*.sal
+
+# Betriebssystem-Muell
+Thumbs.db
+desktop.ini
+.DS_Store
