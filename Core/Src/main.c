@@ -33,7 +33,10 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-
+#define VDDA 3.3f
+#define ADC1_MAX 4095.0f
+#define ADC1_PERIOD_MS 100
+#define DISP_PERIOD_MS 200
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -59,7 +62,9 @@ static void MX_USART2_UART_Init(void);
 static void MX_ADC1_Init(void);
 static void MX_I2C1_Init(void);
 /* USER CODE BEGIN PFP */
-
+static uint16_t FSR_Read(ADC_HandleTypeDef*);
+static void Display_Show(uint16_t fsr, float voltage);
+static void Log_Values(uint16_t fsr, float voltage);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -104,65 +109,53 @@ int main(void)
   MX_ADC1_Init();
   MX_I2C1_Init();
   /* USER CODE BEGIN 2 */
-  uint32_t fsr_value = 0;       // Force Sensing Resistor Value
-  ssd1306_Init();               // OLED initialisieren
-  char display_buffer[32];      // Buffer für das OLED
+  uint16_t fsr = 0;
+  float voltage = 0;
 
-  /* I2 Scanner
-  printf("I2C Scan...\r\n");
-  for (uint8_t addr = 1; addr < 128; addr++){
-    if (HAL_I2C_IsDeviceReady(&hi2c1, addr << 1, 1, 10) == HAL_OK){
-      printf("Device found at address: 0x%02X\r\n", addr);
-    }
+  // OLED Initialisieren - Prüft 3 Mal mit jeweils max. 100 ms Timeout, ob das OLED antwortet
+  if (HAL_I2C_IsDeviceReady(&hi2c1, SSD1306_I2C_ADDR, 3, 100) == HAL_OK)
+  {
+    ssd1306_Init();
   }
-  printf("Scan fertig\r\n");
-  */
+  else
+  {
+    Error_Handler();
+  }
+
+  // Selbstkalibrierung des ADC
+  if (HAL_ADCEx_Calibration_Start(&hadc1, ADC_SINGLE_ENDED) != HAL_OK)
+  {
+    Error_Handler();
+  }
 
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
+  uint32_t last_adc = HAL_GetTick();
+  uint32_t last_disp = HAL_GetTick();
   while (1)
   {
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+    uint32_t now = HAL_GetTick();
 
-    // ---------- FSR ADC ----------
-    HAL_ADC_Start(&hadc1);
-    if (HAL_ADC_PollForConversion(&hadc1, 10) == HAL_OK)
+    // 'Takt' für ADC1 - alle 100 ms
+    if (now - last_adc >= ADC1_PERIOD_MS)
     {
-      // ADC-Wert und Spannung
-      fsr_value = HAL_ADC_GetValue(&hadc1);
-      float voltage = (fsr_value / 4095.0f)*3.3f;
-
-      // OLED Display Überschrift
-      ssd1306_Fill(Black);
-      ssd1306_SetCursor(0, 0);
-      ssd1306_WriteString("FSR402B", Font_7x10, White);
-
-      // OLED ADC-Wert
-      snprintf(display_buffer, sizeof(display_buffer), "ADC: %lu", (unsigned long)fsr_value);
-
-      ssd1306_SetCursor(0, 20);
-      ssd1306_WriteString(display_buffer, Font_7x10, White);
-
-      // OLED Spannung
-      snprintf(display_buffer, sizeof(display_buffer), "U: %.3f", voltage);
-
-      ssd1306_SetCursor(0, 40);
-      ssd1306_WriteString(display_buffer, Font_7x10, White);
-
-      // OLED aktualisieren
-      ssd1306_UpdateScreen();
-
-      // UART-Ausgabe
-      printf("ADC: %lu | Voltage: %.3f V\r\n", (unsigned long)fsr_value, voltage);
+      last_adc += ADC1_PERIOD_MS;
+      fsr = FSR_Read(&hadc1);
     }
 
-    // De-Init
-    HAL_ADC_Stop(&hadc1);
-    HAL_Delay(100);
+    // 'Takt' für OLED und UART - alle 200 ms
+    if (now - last_disp >= DISP_PERIOD_MS)
+    {
+      last_disp += DISP_PERIOD_MS;
+      voltage = (fsr / ADC1_MAX)*VDDA;
+      Log_Values(fsr, voltage);
+      Display_Show(fsr, voltage);
+    }
   }
   /* USER CODE END 3 */
 }
@@ -384,7 +377,7 @@ static void MX_GPIO_Init(void)
   __HAL_RCC_GPIOB_CLK_ENABLE();
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOA, LD2_Pin|GPIO_PIN_8, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOA, LD2_Pin|LED_ERROR_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin : B1_Pin */
   GPIO_InitStruct.Pin = B1_Pin;
@@ -392,18 +385,12 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   HAL_GPIO_Init(B1_GPIO_Port, &GPIO_InitStruct);
 
-  /*Configure GPIO pins : LD2_Pin PA8 */
-  GPIO_InitStruct.Pin = LD2_Pin|GPIO_PIN_8;
+  /*Configure GPIO pins : LD2_Pin LED_ERROR_Pin */
+  GPIO_InitStruct.Pin = LD2_Pin|LED_ERROR_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
-
-  /*Configure GPIO pin : PB5 */
-  GPIO_InitStruct.Pin = GPIO_PIN_5;
-  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_PULLUP;
-  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
 
   /* USER CODE BEGIN MX_GPIO_Init_2 */
 
@@ -411,6 +398,56 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
+void Display_Show(uint16_t fsr, float voltage)
+{
+  char display_buffer[32];      // Buffer für das OLED
+  // OLED Display Überschrift
+  ssd1306_Fill(Black);
+  ssd1306_SetCursor(0, 0);
+  ssd1306_WriteString("FSR402B", Font_7x10, White);
+
+  // OLED ADC-Wert
+  snprintf(display_buffer, sizeof(display_buffer), "ADC: %u", fsr);
+
+  ssd1306_SetCursor(0, 20);
+  ssd1306_WriteString(display_buffer, Font_7x10, White);
+
+  // OLED Spannung
+  snprintf(display_buffer, sizeof(display_buffer), "U: %.3f", voltage);
+
+  ssd1306_SetCursor(0, 40);
+  ssd1306_WriteString(display_buffer, Font_7x10, White);
+
+  // OLED aktualisieren
+  ssd1306_UpdateScreen();
+}
+
+uint16_t FSR_Read(ADC_HandleTypeDef* hadc)
+{
+  if (HAL_ADC_Start(hadc) != HAL_OK)
+  {
+    Error_Handler();
+  }
+
+  uint16_t fsr_value = 0;
+  
+  if (HAL_ADC_PollForConversion(hadc, 10) == HAL_OK)
+  {
+    fsr_value = HAL_ADC_GetValue(hadc);
+  }
+  else
+  {
+    Error_Handler();
+  }
+
+  HAL_ADC_Stop(hadc);
+  return fsr_value;
+}
+
+void Log_Values(uint16_t fsr, float voltage)
+{
+  printf("ADC: %u | Voltage: %.3f V\r\n", fsr, voltage);
+}
 
 /* USER CODE END 4 */
 
@@ -422,6 +459,7 @@ void Error_Handler(void)
 {
   /* USER CODE BEGIN Error_Handler_Debug */
   /* User can add his own implementation to report the HAL error return state */
+  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_8, GPIO_PIN_SET);
   __disable_irq();
   while (1)
   {
