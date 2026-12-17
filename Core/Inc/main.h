@@ -65,6 +65,10 @@ void Error_Handler(void);
 #define USART_RX_GPIO_Port GPIOA
 #define LD2_Pin GPIO_PIN_5
 #define LD2_GPIO_Port GPIOA
+#define DBG_ADC_Pin GPIO_PIN_6
+#define DBG_ADC_GPIO_Port GPIOA
+#define DBG_DISP_Pin GPIO_PIN_7
+#define DBG_DISP_GPIO_Port GPIOA
 #define LED_ERROR_Pin GPIO_PIN_8
 #define LED_ERROR_GPIO_Port GPIOA
 #define TMS_Pin GPIO_PIN_13

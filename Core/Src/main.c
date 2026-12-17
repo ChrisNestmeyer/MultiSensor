@@ -35,7 +35,7 @@
 /* USER CODE BEGIN PD */
 #define VDDA 3.3f
 #define ADC1_MAX 4095.0f
-#define ADC1_PERIOD_MS 100
+#define ADC1_PERIOD_MS 10
 #define DISP_PERIOD_MS 200
 /* USER CODE END PD */
 
@@ -145,7 +145,11 @@ int main(void)
     if (now - last_adc >= ADC1_PERIOD_MS)
     {
       last_adc += ADC1_PERIOD_MS;
+
+      // Debugging
+      HAL_GPIO_WritePin(DBG_ADC_GPIO_Port, DBG_ADC_Pin, GPIO_PIN_SET);
       fsr = FSR_Read(&hadc1);
+      HAL_GPIO_WritePin(DBG_ADC_GPIO_Port, DBG_ADC_Pin, GPIO_PIN_RESET);
     }
 
     // 'Takt' für OLED und UART - alle 200 ms
@@ -153,8 +157,12 @@ int main(void)
     {
       last_disp += DISP_PERIOD_MS;
       voltage = (fsr / ADC1_MAX)*VDDA;
+
+      // Debugging
+      HAL_GPIO_WritePin(DBG_DISP_GPIO_Port, DBG_DISP_Pin, GPIO_PIN_SET);
       Log_Values(fsr, voltage);
       Display_Show(fsr, voltage);
+      HAL_GPIO_WritePin(DBG_DISP_GPIO_Port, DBG_DISP_Pin, GPIO_PIN_RESET);
     }
   }
   /* USER CODE END 3 */
@@ -173,11 +181,12 @@ void SystemClock_Config(void)
   /** Initializes the RCC Oscillators according to the specified parameters
   * in the RCC_OscInitTypeDef structure.
   */
-  RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSI;
+  RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSI|RCC_OSCILLATORTYPE_HSE;
+  RCC_OscInitStruct.HSEState = RCC_HSE_BYPASS;
   RCC_OscInitStruct.HSIState = RCC_HSI_ON;
   RCC_OscInitStruct.HSICalibrationValue = RCC_HSICALIBRATION_DEFAULT;
   RCC_OscInitStruct.PLL.PLLState = RCC_PLL_ON;
-  RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_HSI;
+  RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_HSE;
   RCC_OscInitStruct.PLL.PLLMUL = RCC_PLL_MUL9;
   RCC_OscInitStruct.PLL.PREDIV = RCC_PREDIV_DIV1;
   if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK)
@@ -377,7 +386,7 @@ static void MX_GPIO_Init(void)
   __HAL_RCC_GPIOB_CLK_ENABLE();
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOA, LD2_Pin|LED_ERROR_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOA, LD2_Pin|DBG_ADC_Pin|DBG_DISP_Pin|LED_ERROR_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin : B1_Pin */
   GPIO_InitStruct.Pin = B1_Pin;
@@ -385,8 +394,8 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   HAL_GPIO_Init(B1_GPIO_Port, &GPIO_InitStruct);
 
-  /*Configure GPIO pins : LD2_Pin LED_ERROR_Pin */
-  GPIO_InitStruct.Pin = LD2_Pin|LED_ERROR_Pin;
+  /*Configure GPIO pins : LD2_Pin DBG_ADC_Pin DBG_DISP_Pin LED_ERROR_Pin */
+  GPIO_InitStruct.Pin = LD2_Pin|DBG_ADC_Pin|DBG_DISP_Pin|LED_ERROR_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
@@ -459,7 +468,7 @@ void Error_Handler(void)
 {
   /* USER CODE BEGIN Error_Handler_Debug */
   /* User can add his own implementation to report the HAL error return state */
-  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_8, GPIO_PIN_SET);
+  HAL_GPIO_WritePin(LED_ERROR_GPIO_Port, LED_ERROR_Pin, GPIO_PIN_SET);
   __disable_irq();
   while (1)
   {
